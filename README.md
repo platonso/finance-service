@@ -1,121 +1,167 @@
-# Менеджер личных финансов
+# Контейнеризация Finance Manager
 
-Консольное приложение на Java для учёта доходов и расходов. Поддерживает несколько пользователей, категории, бюджеты, статистику, переводы и импорт/экспорт операций.
+Репозиторий: <https://github.com/platonso/finance-service>
 
-## Требования
+## Выбранный проект
 
-- Java 21;
-- Maven 3.9 или новее.
+**Finance Manager** - консольное Java-приложение для учёта личных доходов и расходов. Оно поддерживает пользователей, категории, бюджеты, статистику, переводы и импорт/экспорт CSV. Проект собирается Maven с Java 21 и создаёт исполняемый JAR `finance-manager-1.0.0.jar`.
 
-## Сборка и запуск
+В рамках задания приложение упаковано в Docker-образ. Для хранения образов используется **GitHub Container Registry (GHCR)**.
 
-Запуск из Maven:
+## Dockerfile и многоэтапная сборка
 
-```bash
-mvn exec:java
+Файл [Dockerfile](Dockerfile) реализует многоэтапную сборку:
+
+1. Этап `build` использует Maven с Java 21, копирует исходный код и собирает исполняемый JAR.
+2. Этап `runtime` использует только Java Runtime Environment. В него копируется готовый JAR; исходный код, Maven и зависимости сборки в финальный образ не попадают.
+
+```dockerfile
+FROM maven:3.9.9-eclipse-temurin-21 AS build
+WORKDIR /build
+
+COPY pom.xml ./
+COPY src ./src
+RUN mvn --batch-mode package -DskipTests
+
+FROM eclipse-temurin:21-jre AS runtime
+WORKDIR /app
+
+COPY --from=build /build/target/finance-manager-1.0.0.jar app.jar
+
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 ```
 
-Сборка исполняемого JAR и запуск:
+Команда `ENTRYPOINT` запускает консольное приложение. Рабочие данные создаются в каталоге `data/` внутри контейнера. Чтобы сохранять их между перезапусками, укажите Docker volume:
 
 ```bash
-mvn package
-java -jar target/finance-manager-1.0.0.jar
+docker run --rm -it -v finance-data:/app/data finance-manager:local
 ```
 
-После старта введите `help`. Для названий с пробелами используйте двойные кавычки: `"Коммунальные услуги"`.
+## Локальная сборка и запуск
 
-## Команды
+```bash
+docker build -t finance-manager:local .
+docker run --rm -it finance-manager:local
+```
 
-| Команда                                              | Назначение                                   | Пример                                 |
-| ---------------------------------------------------- | -------------------------------------------- | -------------------------------------- |
-| `register <логин> <пароль>`                          | Регистрация пользователя                     | `register ivan secret`                 |
-| `login <логин> <пароль>`                             | Вход в аккаунт                               | `login ivan secret`                    |
-| `logout`                                             | Завершение сессии                            | `logout`                               |
-| `category add <income\|expense> <название>`          | Создание категории                           | `category add expense "Еда дома"`      |
-| `category rename <income\|expense> <старое> <новое>` | Переименование категории, операций и бюджета | `category rename expense Еда Продукты` |
-| `category list`                                      | Список категорий                             | `category list`                        |
-| `income <категория> <сумма>`                         | Добавление дохода                            | `income Зарплата 80000`                |
-| `expense <категория> <сумма>`                        | Добавление расхода                           | `expense "Еда дома" 1500`              |
-| `budget set <категория> <сумма>`                     | Установка бюджета                            | `budget set Еда 10000`                 |
-| `budget edit <категория> <сумма>`                    | Изменение бюджета                            | `budget edit Еда 12000`                |
-| `budget remove <категория>`                          | Удаление бюджета                             | `budget remove Еда`                    |
-| `budget list`                                        | Бюджеты и остатки                            | `budget list`                          |
-| `stats [категория1 категория2 ...]`                  | Общая или выборочная статистика              | `stats Еда Такси`                      |
-| `report-file <путь>`                                 | Отчёт в текстовый файл                       | `report-file report.txt`               |
-| `transfer <логин> <сумма>`                           | Перевод другому пользователю                 | `transfer maria 500`                   |
-| `export <файл.csv>`                                  | Экспорт операций в CSV                       | `export backup.csv`                    |
-| `import <файл.csv>`                                  | Импорт операций из CSV                       | `import backup.csv`                    |
-| `help`                                               | Справка                                      | `help`                                 |
-| `exit`                                               | Сохранение и завершение                      | `exit`                                 |
-
-Суммы должны быть положительными. Категорию нужно создать до добавления операции; неизвестная категория вызывает понятную ошибку. Категории сравниваются без учёта регистра.
-
-## Пример сессии
+После запуска появится приглашение `Finance service. Введите help для справки.`. Для проверки можно ввести:
 
 ```text
-register ivan secret
-login ivan secret
-category add income Зарплата
-category add expense "Коммунальные услуги"
-income Зарплата 63000
-expense "Коммунальные услуги" 3000
-budget set "Коммунальные услуги" 2500
-stats
-
-Общий доход: 63000
-Общие расходы: 3000
-Бюджет по категориям:
-Коммунальные услуги: 2500, Оставшийся бюджет: -500
+help
 exit
 ```
 
-При расходах от 80% бюджета приложение предупреждает пользователя. Также выводятся предупреждения о превышении бюджета, расходах выше доходов и нулевом/отрицательном балансе.
+Локальная проверка выполнена: образ успешно собран, контейнер запускает приложение и корректно выводит справку по командам.
 
-## Хранение данных и CSV
+## GitHub Actions
 
-Рабочие данные находятся в `data/` и не попадают в Git:
+Конфигурация находится в [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml). Workflow запускается при каждом `push` и `pull_request`.
 
-- `users.json` — логины, соль и хеши паролей;
-- `wallet-<sha256>.json` — категории, операции и бюджеты одного пользователя.
+```yaml
+name: Build, test and package
 
-Пароли не хранятся открытым текстом: используется PBKDF2WithHmacSHA256 с индивидуальной солью. Имя файла кошелька получает SHA-256 от логина, поэтому логины не конфликтуют. Запись выполняется во временный файл, затем атомарно перемещается на место.
+on: [push, pull_request]
 
-Дата в JSON-кошельке имеет формат `dd.MM.yyyy`. CSV предназначен для обмена и имеет вид:
+permissions:
+  contents: read
+  packages: write
 
-```csv
-type,category,amount,date
-EXPENSE,"еда дома",1500,2026-11-19
+jobs:
+  build-and-test:
+    name: Build and test Java application
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@v4
+      - name: Set up Java 21 and Maven cache
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build, test and check formatting
+        run: mvn --batch-mode verify
+      - name: Upload executable JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: finance-manager-jar
+          path: target/finance-manager-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-image:
+    name: Build and publish Docker image
+    needs: build-and-test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@v4
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create image tags and labels
+        id: metadata
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/finance-service
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+      - name: Build and publish image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.metadata.outputs.tags }}
+          labels: ${{ steps.metadata.outputs.labels }}
 ```
 
-Импорт сначала полностью проверяет CSV и затем добавляет операции, поэтому неверный файл не изменит кошелёк частично.
+### Описание job
 
-## Архитектура
+| Job | Назначение |
+| --- | --- |
+| `build-and-test` | Получает исходный код (`actions/checkout`), устанавливает Java 21 и кэш Maven (`actions/setup-java`), запускает `mvn --batch-mode verify` и прикрепляет JAR как artifact (`actions/upload-artifact`). Запускается на `push` и `pull_request`. |
+| `publish-image` | Запускается только на `push` после успешной `build-and-test`. Авторизуется в GHCR через встроенный `GITHUB_TOKEN`, формирует теги (`docker/metadata-action`) и собирает с публикацией образ (`docker/build-push-action`). |
+
+В конфигурации не используются личные токены или пароли: GitHub автоматически передаёт ограниченный `GITHUB_TOKEN` внутри runner. Разрешение `packages: write` необходимо для публикации образа в GHCR.
+
+## Теги и публикация образа
+
+Образ публикуется по адресу:
 
 ```text
-ru.platonso.finance
-├── model       Wallet, Transaction, User, BudgetStatus
-├── exception   Ошибки приложения и валидации
-├── storage     Интерфейсы репозиториев и JSON-файлы
-├── service     Авторизация, кошелёк, отчёты, оповещения, CSV, переводы
-├── cli         Разбор команд, сессия и вывод в терминал
-└── Main        Сборка зависимостей и запуск
+ghcr.io/platonso/finance-service
 ```
 
-`Wallet` защищает правила предметной области: операция возможна только в существующей категории, суммы и бюджеты положительны. Сервисы не хранят текущую сессию; она находится в CLI. Сервис отчётов возвращает данные, а CLI только отображает их.
+Workflow назначает теги:
 
-## Тестирование и CI
+- `sha-<полный-хеш-коммита>` - точная версия образа для конкретного коммита;
+- `<имя-ветки>` - актуальная версия ветки, например `homework-2-docker`;
+- `latest` - версия default-ветки (`main`).
+
+После успешной job опубликованный образ можно скачать и запустить:
 
 ```bash
-mvn test       # тесты
-mvn verify     # тесты, проверка форматирования и сборка
+docker pull ghcr.io/platonso/finance-service:homework-2-docker
+docker run --rm -it ghcr.io/platonso/finance-service:homework-2-docker
 ```
 
-В проекте 25 тестов: авторизация, кошелёк, отчёты, оповещения, CSV, файловое хранилище и переводы. GitHub Actions запускает `mvn --batch-mode verify` на каждом push и pull request.
+После попадания изменений в `main` можно использовать:
 
-## Принятые решения
+```bash
+docker pull ghcr.io/platonso/finance-service:latest
+docker run --rm -it ghcr.io/platonso/finance-service:latest
+```
 
-- Для денег используется `BigDecimal`; суммы выводятся без экспоненциальной записи.
-- Баланс вычисляется из операций и не дублируется отдельным полем.
-- Категории нормализуются через `trim()` и сравнение без учёта регистра.
-- Токенайзер CLI поддерживает названия в двойных кавычках.
-- Перевод проверяет получателя, самоперевод и достаточность средств до изменения кошельков.
+Если package в GHCR имеет приватную видимость, перед скачиванием выполните `docker login ghcr.io` с GitHub personal access token, которому выдано право `read:packages`. Для публичного package авторизация не требуется.
+
+## Возможные сложности
+
+- При первой локальной сборке Docker скачивает базовые образы Maven и JRE, поэтому она занимает больше времени.
+- GitHub Actions публикует образ только при `push`, а для `pull_request` выполняет только безопасные проверки сборки и тестов.
+- Тег `latest` намеренно формируется только для default-ветки, чтобы черновые ветки не заменяли стабильный образ.
