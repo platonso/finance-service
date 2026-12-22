@@ -1,0 +1,35 @@
+name: Build, test and package
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test Java application
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 and Maven cache
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build, test and check formatting
+        run: mvn --batch-mode verify
+
+      - name: Upload executable JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: finance-manager-jar
+          path: target/finance-manager-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 14
